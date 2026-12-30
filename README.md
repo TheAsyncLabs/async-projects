@@ -17,7 +17,7 @@ Open http://localhost:3000 and sign in as `admin@example.com`. The sign-in link 
 
 Everything local lives in `.local/`: a real Postgres on port 54329, uploaded files and a generated secret. Stop the dev server and delete that folder to start again from nothing.
 
-These shortcuts are switched off when `NODE_ENV` is `production`. Without its settings, a production server refuses to send email or store files instead of falling back to them.
+These shortcuts are switched off when `NODE_ENV` is `production`. Without its settings, a production server refuses to store files or offer email sign-in instead of falling back to them.
 
 | Command | What it does |
 | --- | --- |
@@ -57,14 +57,16 @@ Removing someone signs them out immediately. Their issues and comments stay.
 
 ## The GitHub App
 
-This is optional. One GitHub App provides both "Continue with GitHub" and linking repositories.
+One GitHub App provides both "Continue with GitHub" and linking repositories. You can skip it if you use emailed sign-in links and do not need repository linking.
+
+To use it for sign-in only, untick Active under Webhook, and leave out the webhook secret, the repository permission, the events and the private key.
 
 Create it under your organization: Settings → Developer settings → GitHub Apps → New GitHub App.
 
 | Setting | Value |
 | --- | --- |
 | Homepage URL | Your `APP_URL` |
-| Callback URL | `APP_URL/api/auth/callback/github` |
+| Callback URL | `APP_URL/api/auth/callback/github` (add one for each address people sign in on) |
 | Webhook URL | `APP_URL/api/github/webhook` |
 | Webhook secret | A long random value, also saved as `GITHUB_WEBHOOK_SECRET` |
 | Repository permissions | Pull requests: Read-only (Metadata is added automatically) |
@@ -94,12 +96,12 @@ To test webhooks against your own machine, forward them to `/api/github/webhook`
 1. Import the repository in Vercel. It detects Next.js and runs the `vercel-build` script, which applies migrations and then builds.
 2. Add a Neon Postgres database from Vercel's Storage tab. Turn on a separate database branch for previews, so a preview never migrates production data.
 3. Create a Blob store with **private** access and connect it to the project.
-4. In Resend, verify your sending domain and create an API key with sending access only.
+4. Set up at least one way to sign in: the GitHub App above, or Resend with a verified sending domain and an API key with sending access only. Without Resend, the app sends no email, so you send people the address yourself after inviting them.
 5. Set the remaining variables from `.env.example`. Set `APP_URL` for Production only, so preview links open the preview. Use a different `AUTH_SECRET` for previews.
 6. Deploy, open the site and sign in with `INITIAL_ADMIN_EMAIL`.
 7. Add your domain in the project's Domains settings and create the DNS record Vercel shows you.
 
-Preview deployments send links to their own address, so email sign-in works there. GitHub sign-in only works on addresses listed as callback URLs in the GitHub App.
+GitHub sign-in only works on addresses listed as callback URLs in the GitHub App. For a preview, add the branch address, which stays the same between deployments. Emailed links open the preview that sent them.
 
 ## Known limits
 

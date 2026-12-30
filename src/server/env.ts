@@ -32,11 +32,16 @@ export function initialAdminEmail(): string | null {
   return process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase() || null;
 }
 
+/** Email is optional in production. Locally it is always on, because messages go to the log. */
+export const isEmailEnabled = () => !isProduction || Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+
+export const isGitHubSignInEnabled = () => Boolean(process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET);
+
 /** Names of settings a production deployment cannot work without. */
 export function missingProductionEnv(): string[] {
-  const missing = ["DATABASE_URL", "AUTH_SECRET", "INITIAL_ADMIN_EMAIL", "RESEND_API_KEY", "EMAIL_FROM"].filter(
-    (name) => !process.env[name],
-  );
+  const missing = ["DATABASE_URL", "AUTH_SECRET", "INITIAL_ADMIN_EMAIL"].filter((name) => !process.env[name]);
+  if (!isGitHubSignInEnabled() && !isEmailEnabled())
+    missing.push("AUTH_GITHUB_ID and AUTH_GITHUB_SECRET (or RESEND_API_KEY and EMAIL_FROM)");
   if (!process.env.BLOB_READ_WRITE_TOKEN && !process.env.BLOB_STORE_ID) missing.push("BLOB_READ_WRITE_TOKEN");
   return missing;
 }
