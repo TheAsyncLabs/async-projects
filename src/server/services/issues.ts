@@ -1,0 +1,392 @@
+import { and, asc, desc, eq, exists, ilike, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { z } from "zod";
+import { DONE_COLUMN_LIMIT, PRIORITIES, STATUSES, TYPES, type Status } from "@/lib/constants";
+import { parseIssueRef } from "@/lib/issue-ref";
+import { db, type Tx } from "../db";
+import { AppError, forbidden, notFound } from "../errors";
+import {
+  attachments,
+  comments,
+  issueLabels,
+  issuePullRequests,
+  issues,
+  labels,
+  projects,
+  pullRequests,
+  users,
+} from "../schema";
+import { deleteFile } from "../storage";
+import { type Actor, requireActor, writableProject } from "./access";
+
+const GAP = 1024;
+
+const fields = {
+  type: z.enum(TYPES),
+  status: z.enum(STATUSES),
+  priority: z.enum(PRIORITIES),
+  title: z.string().trim().min(1, "Enter a title.").max(200, "Keep the title under 200 characters."),
+  description: z.string().max(50_000, "The description is too long."),
+  assigneeId: z.string().max(64).nullable(),
+  labelIds: z.array(z.string().max(64)).max(20, "Use at most 20 labels."),
+};
+
+const createSchema = z.object({
+  type: fields.type.default("task"),
+  status: fields.status.default("todo"),
+  priority: fields.priority.default("none"),
+  title: fields.title,
+  description: fields.description.default(""),
+  assigneeId: fields.assigneeId.default(null),
+  labelIds: fields.labelIds.default([]),
+});
+const updateSchema = z.object(fields).partial();
+
+export type CreateIssueInput = z.input<typeof createSchema>;
+export type UpdateIssueInput = z.input<typeof updateSchema>;
+
+async function assertAssignable(tx: Tx, assigneeId: string | null | undefined) {
+  if (!assigneeId) return;
+  const person = await tx.query.users.findFirst({ where: and(eq(users.id, assigneeId), isNull(users.deactivatedAt)) });
+  if (!person) throw new AppError("That person is not an active member.");
+}
+
+async function setLabels(tx: Tx, issueId: string, projectId: string, labelIds: string[]) {
+  const wanted = [...new Set(labelIds)];
+  if (wanted.length) {
+    const found = await tx
+      .select({ id: labels.id })
+      .from(labels)
+      .where(and(inArray(labels.id, wanted), eq(labels.projectId, projectId)));
+    if (found.length !== wanted.length) throw new AppError("One of those labels is not in this project.");
+  }
+  await tx.delete(issueLabels).where(eq(issueLabels.issueId, issueId));
+  if (wanted.length) await tx.insert(issueLabels).values(wanted.map((labelId) => ({ issueId, labelId })));
+}
+
+/** A position above everything else in the column. */
+export async function topPosition(tx: Tx, projectId: string, status: Status) {
+  const [row] = await tx
+    .select({ lowest: sql<number | null>`min(${issues.position})` })
+    .from(issues)
+    .where(and(eq(issues.projectId, projectId), eq(issues.status, status)));
+  return (row.lowest ?? GAP) - GAP;
+}
+
+export async function createIssue(actor: Actor, projectId: string, input: CreateIssueInput) {
+  requireActor(actor);
+  const { labelIds, ...values } = createSchema.parse(input);
+  return db.transaction(async (tx) => {
+    // This update locks the project row until commit. Issues created at the same
+    // moment queue here, so each gets the next number and a rollback leaves no gap.
+    const [project] = await tx
+      .update(projects)
+      .set({ lastIssueNumber: sql`${projects.lastIssueNumber} + 1` })
+      .where(eq(projects.id, projectId))
+      .returning();
+    if (!project) throw notFound("Project");
+    if (project.archivedAt) throw forbidden("This project is archived. An admin can restore it.");
+    await assertAssignable(tx, values.assigneeId);
+    const [issue] = await tx
+      .insert(issues)
+      .values({
+        ...values,
+        projectId,
+        number: project.lastIssueNumber,
+        creatorId: actor.id,
+        position: await topPosition(tx, projectId, values.status),
+      })
+      .returning();
+    if (labelIds.length) await setLabels(tx, issue.id, projectId, labelIds);
+    return { ...issue, ref: `${project.key}-${issue.number}` };
+  });
+}
+
+async function lockIssue(tx: Tx, issueId: string) {
+  const [issue] = await tx.select().from(issues).where(eq(issues.id, issueId)).for("update");
+  if (!issue) throw notFound("Issue");
+  await writableProject(tx, issue.projectId);
+  return issue;
+}
+
+export async function updateIssue(actor: Actor, issueId: string, input: UpdateIssueInput) {
+  requireActor(actor);
+  const { labelIds, ...changes } = updateSchema.parse(input);
+  await db.transaction(async (tx) => {
+    const issue = await lockIssue(tx, issueId);
+    await assertAssignable(tx, changes.assigneeId);
+    const position =
+      changes.status && changes.status !== issue.status
+        ? { position: await topPosition(tx, issue.projectId, changes.status) }
+        : {};
+    await tx
+      .update(issues)
+      .set({ ...changes, ...position, updatedAt: new Date() })
+      .where(eq(issues.id, issueId));
+    if (labelIds) await setLabels(tx, issueId, issue.projectId, labelIds);
+  });
+}
+
+/** Drops an issue into a column, just above `beforeId`, or at the bottom when that is null. */
+export async function moveIssue(actor: Actor, issueId: string, input: { status: Status; beforeId: string | null }) {
+  requireActor(actor);
+  const { status, beforeId } = z
+    .object({ status: fields.status, beforeId: z.string().max(64).nullable() })
+    .parse(input);
+  await db.transaction(async (tx) => {
+    const [found] = await tx.select({ projectId: issues.projectId }).from(issues).where(eq(issues.id, issueId));
+    if (!found) throw notFound("Issue");
+    // Locking the project keeps two people's drags in the same column consistent.
+    await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, found.projectId)).for("update");
+    const issue = await lockIssue(tx, issueId);
+    const column = await tx
+      .select({ id: issues.id, position: issues.position })
+      .from(issues)
+      .where(and(eq(issues.projectId, issue.projectId), eq(issues.status, status), ne(issues.id, issueId)))
+      .orderBy(asc(issues.position), asc(issues.number));
+
+    // If the neighbour has moved away in the meantime, fall back to the bottom.
+    const neighbour = beforeId ? column.findIndex((row) => row.id === beforeId) : -1;
+    const index = neighbour === -1 ? column.length : neighbour;
+    const above = column[index - 1]?.position;
+    const below = column[index]?.position;
+
+    let position: number;
+    if (above === undefined && below === undefined) position = 0;
+    else if (above === undefined) position = below! - GAP;
+    else if (below === undefined) position = above + GAP;
+    else position = (above + below) / 2;
+
+    if (above !== undefined && below !== undefined && (position <= above || position >= below)) {
+      // No room left between the neighbours: space the whole column out again.
+      const ids = column.map((row) => row.id);
+      ids.splice(index, 0, issueId);
+      for (const [i, id] of ids.entries()) await tx.update(issues).set({ position: i * GAP }).where(eq(issues.id, id));
+      position = index * GAP;
+    }
+    await tx
+      .update(issues)
+      .set({ position, status, ...(status !== issue.status && { updatedAt: new Date() }) })
+      .where(eq(issues.id, issueId));
+  });
+}
+
+export async function deleteIssue(actor: Actor, issueId: string) {
+  requireActor(actor);
+  const { files, projectId } = await db.transaction(async (tx) => {
+    const issue = await lockIssue(tx, issueId);
+    if (issue.creatorId !== actor.id && actor.role !== "admin")
+      throw forbidden("Only the person who created an issue, or an admin, can delete it.");
+    const rows = await tx
+      .select({ key: attachments.storageKey })
+      .from(attachments)
+      .where(eq(attachments.issueId, issueId));
+    await tx.delete(issues).where(eq(issues.id, issueId));
+    return { files: rows, projectId: issue.projectId };
+  });
+  await Promise.all(files.map((file) => deleteFile(file.key)));
+  return projectId;
+}
+
+// ---------------------------------------------------------------- reading
+
+const summary = {
+  id: issues.id,
+  number: issues.number,
+  ref: sql<string>`${projects.key} || '-' || ${issues.number}`,
+  title: issues.title,
+  type: issues.type,
+  status: issues.status,
+  priority: issues.priority,
+  updatedAt: issues.updatedAt,
+  assignee: { id: users.id, name: users.name, handle: users.handle, image: users.image },
+};
+
+const selectSummaries = () =>
+  db
+    .select(summary)
+    .from(issues)
+    .innerJoin(projects, eq(projects.id, issues.projectId))
+    .leftJoin(users, eq(users.id, issues.assigneeId))
+    .$dynamic();
+
+async function withLabels<T extends { id: string }>(rows: T[]) {
+  const all = rows.length
+    ? await db
+        .select({ issueId: issueLabels.issueId, id: labels.id, name: labels.name, color: labels.color })
+        .from(issueLabels)
+        .innerJoin(labels, eq(labels.id, issueLabels.labelId))
+        .where(
+          inArray(
+            issueLabels.issueId,
+            rows.map((row) => row.id),
+          ),
+        )
+        .orderBy(asc(labels.name))
+    : [];
+  const byIssue = Map.groupBy(all, (label) => label.issueId);
+  return rows.map((row) => ({
+    ...row,
+    labels: (byIssue.get(row.id) ?? []).map(({ id, name, color }) => ({ id, name, color })),
+  }));
+}
+
+export type IssueSummary = Awaited<ReturnType<typeof listIssues>>["issues"][number];
+
+export async function getBoard(actor: Actor, projectId: string) {
+  requireActor(actor);
+  const inProject = eq(issues.projectId, projectId);
+  const [open, done] = await Promise.all([
+    selectSummaries()
+      .where(and(inProject, ne(issues.status, "done")))
+      .orderBy(asc(issues.position), asc(issues.number)),
+    selectSummaries()
+      .where(and(inProject, eq(issues.status, "done")))
+      .orderBy(asc(issues.position), asc(issues.number))
+      .limit(DONE_COLUMN_LIMIT + 1),
+  ]);
+  return {
+    issues: await withLabels([...open, ...done.slice(0, DONE_COLUMN_LIMIT)]),
+    moreDone: done.length > DONE_COLUMN_LIMIT,
+  };
+}
+
+const PAGE_SIZE = 50;
+
+export type IssueFilters = {
+  q?: string;
+  status?: string;
+  type?: string;
+  priority?: string;
+  assignee?: string;
+  label?: string;
+  page?: number;
+};
+
+const oneOf = <T extends string>(options: readonly T[], value: string | undefined) =>
+  options.find((option) => option === value);
+
+export async function listIssues(actor: Actor, projectId: string, filters: IssueFilters = {}) {
+  requireActor(actor);
+  const where: (SQL | undefined)[] = [eq(issues.projectId, projectId)];
+
+  const q = filters.q?.trim().slice(0, 200);
+  if (q) {
+    const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+    const number = /^(?:[a-z][a-z0-9]*-)?#?(\d{1,9})$/i.exec(q)?.[1];
+    where.push(
+      or(
+        ilike(issues.title, pattern),
+        ilike(issues.description, pattern),
+        number ? eq(issues.number, Number(number)) : undefined,
+      ),
+    );
+  }
+  const status = oneOf(STATUSES, filters.status);
+  if (status) where.push(eq(issues.status, status));
+  else if (filters.status === "open") where.push(ne(issues.status, "done"));
+  const type = oneOf(TYPES, filters.type);
+  if (type) where.push(eq(issues.type, type));
+  const priority = oneOf(PRIORITIES, filters.priority);
+  if (priority) where.push(eq(issues.priority, priority));
+  if (filters.assignee === "none") where.push(isNull(issues.assigneeId));
+  else if (filters.assignee) where.push(eq(issues.assigneeId, filters.assignee === "me" ? actor.id : filters.assignee));
+  if (filters.label)
+    where.push(
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(issueLabels)
+          .where(and(eq(issueLabels.issueId, issues.id), eq(issueLabels.labelId, filters.label))),
+      ),
+    );
+
+  const page = Math.min(Math.max(1, Math.trunc(filters.page ?? 1) || 1), 10_000);
+  const rows = await selectSummaries()
+    .where(and(...where))
+    .orderBy(desc(issues.updatedAt), desc(issues.number))
+    .limit(PAGE_SIZE + 1)
+    .offset((page - 1) * PAGE_SIZE);
+  return { issues: await withLabels(rows.slice(0, PAGE_SIZE)), page, hasMore: rows.length > PAGE_SIZE };
+}
+
+export async function listAssignedToMe(actor: Actor) {
+  requireActor(actor);
+  const rows = await selectSummaries()
+    .where(and(eq(issues.assigneeId, actor.id), ne(issues.status, "done"), isNull(projects.archivedAt)))
+    .orderBy(asc(issues.priority), desc(issues.updatedAt))
+    .limit(50);
+  return withLabels(rows);
+}
+
+export async function getIssue(actor: Actor, ref: string) {
+  requireActor(actor);
+  const parsed = parseIssueRef(ref);
+  if (!parsed) throw notFound("Issue");
+  const [row] = await db
+    .select({ issue: issues, project: projects })
+    .from(issues)
+    .innerJoin(projects, eq(projects.id, issues.projectId))
+    .where(and(eq(projects.key, parsed.key), eq(issues.number, parsed.number)));
+  if (!row) throw notFound("Issue");
+  const { issue, project } = row;
+
+  const person = { id: users.id, name: users.name, handle: users.handle, image: users.image };
+  const [[creator], chosen, thread, files, pulls] = await Promise.all([
+    db
+      .select(person)
+      .from(users)
+      .where(eq(users.id, issue.creatorId ?? "")),
+    db
+      .select({ id: issueLabels.labelId })
+      .from(issueLabels)
+      .where(eq(issueLabels.issueId, issue.id)),
+    db
+      .select({
+        id: comments.id,
+        body: comments.body,
+        createdAt: comments.createdAt,
+        editedAt: comments.editedAt,
+        author: person,
+      })
+      .from(comments)
+      .leftJoin(users, eq(users.id, comments.authorId))
+      .where(eq(comments.issueId, issue.id))
+      .orderBy(asc(comments.createdAt)),
+    db
+      .select({
+        id: attachments.id,
+        filename: attachments.filename,
+        contentType: attachments.contentType,
+        size: attachments.size,
+        uploaderId: attachments.uploaderId,
+      })
+      .from(attachments)
+      .where(eq(attachments.issueId, issue.id))
+      .orderBy(asc(attachments.createdAt)),
+    db
+      .select({
+        id: pullRequests.id,
+        number: pullRequests.number,
+        title: pullRequests.title,
+        url: pullRequests.url,
+        author: pullRequests.author,
+        state: pullRequests.state,
+        draft: pullRequests.draft,
+        mergedAt: pullRequests.mergedAt,
+      })
+      .from(issuePullRequests)
+      .innerJoin(pullRequests, eq(pullRequests.id, issuePullRequests.pullRequestId))
+      .where(and(eq(issuePullRequests.issueId, issue.id), eq(issuePullRequests.mentioned, true)))
+      .orderBy(desc(pullRequests.number)),
+  ]);
+  return {
+    ...issue,
+    ref: `${project.key}-${issue.number}`,
+    project,
+    creator: creator ?? null,
+    labelIds: chosen.map((label) => label.id),
+    comments: thread,
+    attachments: files,
+    pullRequests: pulls,
+  };
+}
