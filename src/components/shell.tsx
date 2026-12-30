@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { AtSign, CircleUser, House, Lock, LogOut, Menu, Moon, Plus, Sun, Users, X } from "lucide-react";
+import { AtSign, ChartNoAxesColumn, CircleUser, House, Lock, LogOut, Menu, Moon, Plus, Sun, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -63,9 +63,14 @@ function Nav({ user, projects, unread }: Props) {
           )}
         </NavLink>
         {user.role === "admin" && (
-          <NavLink href="/settings/members" active={path === "/settings/members"}>
-            <Users className="size-4" /> Members
-          </NavLink>
+          <>
+            <NavLink href="/status" active={path === "/status" || path.startsWith("/status/")}>
+              <ChartNoAxesColumn className="size-4" /> Team status
+            </NavLink>
+            <NavLink href="/settings/members" active={path === "/settings/members"}>
+              <Users className="size-4" /> Members
+            </NavLink>
+          </>
         )}
       </nav>
       <nav aria-label="Projects" className="flex flex-col gap-0.5">

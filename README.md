@@ -42,6 +42,7 @@ Nobody gets in without an invite. An invite is for one email address and lasts 1
 | Delete an issue or file | Own only | Any |
 | Create, edit or archive projects; choose who sees them; delete labels; link GitHub | No | Yes |
 | Invite or remove people, change roles | No | Yes |
+| See Team status: how many issues each person has open and solved | No | Yes |
 
 A private project is hidden completely: other members do not see it in lists, cannot open its links or files, and cannot be assigned or mentioned there. Set this when you create a project, or later under its Settings.
 
