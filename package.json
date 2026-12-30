@@ -64,5 +64,5 @@
     "@embedded-postgres/linux-arm64": true
   },
   "type": "module",
-  "license": "UNLICENSED"
+  "license": "MIT"
 }

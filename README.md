@@ -106,3 +106,7 @@ Preview deployments send links to their own address, so email sign-in works ther
 - Files can be up to 4 MB, because Vercel rejects larger requests to the app.
 - The board updates when you change something or return to the tab, not live.
 - The Done column shows the top 50 issues; the list shows all of them.
+
+## License
+
+[MIT](LICENSE)
