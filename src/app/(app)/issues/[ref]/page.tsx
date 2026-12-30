@@ -2,9 +2,11 @@ import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } f
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cache } from "react";
-import { Avatar, TypeIcon } from "@/components/bits";
-import { Attachments, DeleteIssue, IssueBody, IssueSettings, NewComment, OwnComment } from "@/components/issue-parts";
+import { Avatar, SubIssueCount, TypeIcon } from "@/components/bits";
+import { Attachments, DeleteIssue, IssueBody, IssueSettings, NewComment, OwnComment, ParentIssue } from "@/components/issue-parts";
+import { IssueRows } from "@/components/issue-rows";
 import { Markdown } from "@/components/markdown";
+import { NewIssueButton } from "@/components/new-issue";
 import { timeAgo } from "@/lib/format";
 import { getIssue } from "@/server/services/issues";
 import { listProjectPeople } from "@/server/services/people";
@@ -39,6 +41,7 @@ export default async function IssuePage({ params }: Props) {
   const readOnly = Boolean(project.archivedAt);
   const isAdmin = user.role === "admin";
   const references = { handles: people.map((person) => person.handle), projectKeys: projects.map((p) => p.key) };
+  const labelOptions = labels.map(({ id, name, color }) => ({ id, name, color }));
   // Someone who left, or lost access, stays visible as the assignee until the issue is reassigned.
   const formerAssignee =
     issue.assigneeId && !people.some((person) => person.id === issue.assigneeId)
@@ -52,6 +55,14 @@ export default async function IssuePage({ params }: Props) {
           {project.name}
         </Link>
         <span>/</span>
+        {issue.parent && (
+          <>
+            <Link href={`/issues/${issue.parent.ref}`} title={issue.parent.title} className="shrink-0 font-mono hover:text-ink hover:underline">
+              {issue.parent.ref}
+            </Link>
+            <span>/</span>
+          </>
+        )}
         <TypeIcon type={issue.type} />
         <span className="shrink-0 font-mono">{issue.ref}</span>
       </div>
@@ -68,7 +79,7 @@ export default async function IssuePage({ params }: Props) {
             issueId={issue.id}
             projectId={project.id}
             people={people}
-            labels={labels.map(({ id, name, color }) => ({ id, name, color }))}
+            labels={labelOptions}
             disabled={readOnly}
             formerAssignee={formerAssignee}
             values={{
@@ -79,6 +90,7 @@ export default async function IssuePage({ params }: Props) {
               labelIds: issue.labelIds,
             }}
           />
+          <ParentIssue issueId={issue.id} projectKey={project.key} parent={issue.parent} readOnly={readOnly} />
           {issue.pullRequests.length > 0 && (
             <section>
               <h2 className="mb-1.5 text-xs font-medium text-muted">Pull requests</h2>
@@ -105,10 +117,24 @@ export default async function IssuePage({ params }: Props) {
           <p className="text-xs text-muted">
             Filed by {issue.creator?.name ?? "a former member"} {timeAgo(issue.createdAt)}. Updated {timeAgo(issue.updatedAt)}.
           </p>
-          {!readOnly && (isAdmin || issue.creatorId === user.id) && <DeleteIssue issueId={issue.id} issueRef={issue.ref} />}
+          {!readOnly && (isAdmin || issue.creatorId === user.id) && <DeleteIssue issueId={issue.id} issueRef={issue.ref} subIssues={issue.subIssues.length} />}
         </aside>
 
         <div className="min-w-0 space-y-8">
+          {(!readOnly || issue.subIssues.length > 0) && (
+            <section aria-labelledby="sub-issues" className="space-y-2">
+              <div className="flex min-h-9 items-center justify-between">
+                <h2 id="sub-issues" className="flex items-center gap-2 text-sm font-medium">
+                  Sub-issues
+                  <SubIssueCount done={issue.subIssues.filter((child) => child.status === "done").length} total={issue.subIssues.length} />
+                </h2>
+                {!readOnly && (
+                  <NewIssueButton projectId={project.id} people={people} labels={labelOptions} parent={{ id: issue.id, ref: issue.ref }} />
+                )}
+              </div>
+              {issue.subIssues.length > 0 && <IssueRows issues={issue.subIssues} nested />}
+            </section>
+          )}
           <Attachments
             issueId={issue.id}
             readOnly={readOnly}

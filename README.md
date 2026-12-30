@@ -110,6 +110,7 @@ GitHub sign-in only works on addresses listed as callback URLs in the GitHub App
 
 - Files can be up to 4 MB, because Vercel rejects larger requests to the app.
 - The board updates when you change something or return to the tab, not live.
+- Issues can be nested to any depth inside one project. Finishing or deleting a parent leaves its sub-issues as they are.
 - The Done column shows the top 50 issues; the list shows all of them.
 
 ## License

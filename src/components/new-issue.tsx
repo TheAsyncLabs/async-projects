@@ -10,28 +10,34 @@ import type { Person } from "./bits";
 import { type FieldValues, IssueFields, type LabelOption } from "./fields";
 import { Dialog, ErrorText, OFFLINE } from "./ui";
 
-type Props = { projectId: string; people: Person[]; labels: LabelOption[] };
+type Props = {
+  projectId: string;
+  people: Person[];
+  labels: LabelOption[];
+  /** Files the new issue as a sub-issue of this one. */
+  parent?: { id: string; ref: string };
+};
 
 export function NewIssueButton(props: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>
-        <Plus className="size-4" /> New issue
+      <button type="button" className={props.parent ? "btn btn-ghost" : "btn btn-primary"} onClick={() => setOpen(true)}>
+        <Plus className="size-4" /> {props.parent ? "Add sub-issue" : "New issue"}
       </button>
-      <Dialog title="New issue" open={open} onClose={() => setOpen(false)}>
+      <Dialog title={props.parent ? `New sub-issue of ${props.parent.ref}` : "New issue"} open={open} onClose={() => setOpen(false)}>
         <NewIssueForm {...props} onClose={() => setOpen(false)} />
       </Dialog>
     </>
   );
 }
 
-function NewIssueForm({ projectId, people, labels, onClose }: Props & { onClose: () => void }) {
+function NewIssueForm({ projectId, people, labels, parent, onClose }: Props & { onClose: () => void }) {
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [fields, setFields] = useState<FieldValues>({
-    type: "bug",
+    type: parent ? "task" : "bug",
     status: "todo",
     priority: "none",
     assigneeId: null,
@@ -46,7 +52,7 @@ function NewIssueForm({ projectId, people, labels, onClose }: Props & { onClose:
     event.preventDefault();
     setError(null);
     start(async () => {
-      const result = await createIssueAction(projectId, { ...fields, title, description }).catch(() => null);
+      const result = await createIssueAction(projectId, { ...fields, title, description, parentId: parent?.id ?? null }).catch(() => null);
       if (!result?.ok) return setError(result?.error ?? OFFLINE);
       const problems = await uploadFiles(result.data.id, files);
       if (problems.length) {
@@ -54,7 +60,9 @@ function NewIssueForm({ projectId, people, labels, onClose }: Props & { onClose:
         setCreated(result.data.ref);
         return setError(`${result.data.ref} was created, but: ${problems.join(" ")}`);
       }
-      router.push(`/issues/${result.data.ref}`);
+      // Sub-issues are often added several at a time, so stay on the parent.
+      if (parent) router.refresh();
+      else router.push(`/issues/${result.data.ref}`);
       onClose();
     });
   }

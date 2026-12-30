@@ -38,6 +38,7 @@ const createSchema = z.object({
   description: fields.description.default(""),
   assigneeId: fields.assigneeId.default(null),
   labelIds: fields.labelIds.default([]),
+  parentId: z.string().max(64).nullable().default(null),
 });
 const updateSchema = z.object(fields).partial();
 
@@ -90,6 +91,12 @@ export async function createIssue(actor: Actor, projectId: string, input: Create
     if (!project) throw notFound("Project");
     if (project.archivedAt) throw forbidden("This project is archived. An admin can restore it.");
     await assertAssignable(tx, project, values.assigneeId);
+    if (values.parentId) {
+      const parent = await tx.query.issues.findFirst({
+        where: and(eq(issues.id, values.parentId), eq(issues.projectId, projectId)),
+      });
+      if (!parent) throw notFound("Parent issue");
+    }
     const [issue] = await tx
       .insert(issues)
       .values({
@@ -126,6 +133,42 @@ export async function updateIssue(actor: Actor, issueId: string, input: UpdateIs
       .set({ ...changes, ...position, updatedAt: new Date() })
       .where(eq(issues.id, issueId));
     if (labelIds) await setLabels(tx, issueId, issue.projectId, labelIds);
+  });
+}
+
+/** Makes an issue a sub-issue of another in the same project, given as "WEB-12" or "12". Null takes it back out. */
+export async function setParent(actor: Actor, issueId: string, parentRef: string | null) {
+  requireActor(actor);
+  const wanted = z.string().trim().max(20).nullable().parse(parentRef);
+  await db.transaction(async (tx) => {
+    const [found] = await tx.select({ projectId: issues.projectId }).from(issues).where(eq(issues.id, issueId));
+    if (!found) throw notFound("Issue");
+    // Locking the project stops two people from closing a loop from both ends at once.
+    await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, found.projectId)).for("update");
+    const { issue, project } = await lockIssue(tx, actor, issueId);
+
+    let parentId: string | null = null;
+    if (wanted !== null) {
+      const parsed = parseIssueRef(/^\d+$/.test(wanted) ? `${project.key}-${wanted}` : wanted);
+      if (!parsed) throw new AppError(`Enter an issue like ${project.key}-12.`);
+      if (parsed.key !== project.key) throw new AppError(`The parent has to be in this project, like ${project.key}-12.`);
+      const parent = await tx.query.issues.findFirst({
+        where: and(eq(issues.projectId, project.id), eq(issues.number, parsed.number)),
+      });
+      if (!parent) throw notFound(`${project.key}-${parsed.number}`);
+      if (parent.id === issueId) throw new AppError("An issue cannot be its own parent.");
+      const { rows: loop } = await tx.execute(sql`
+        with recursive above as (
+          select id, parent_id from issues where id = ${parent.id}
+          union
+          select i.id, i.parent_id from issues i join above on i.id = above.parent_id
+        )
+        select 1 from above where id = ${issueId}`);
+      if (loop.length) throw new AppError(`${project.key}-${parsed.number} is already below this issue.`, 409);
+      parentId = parent.id;
+    }
+    if (parentId !== issue.parentId)
+      await tx.update(issues).set({ parentId, updatedAt: new Date() }).where(eq(issues.id, issueId));
   });
 }
 
@@ -201,6 +244,9 @@ const summary = {
   status: issues.status,
   priority: issues.priority,
   updatedAt: issues.updatedAt,
+  parentRef: sql<string | null>`(select ${projects.key} || '-' || p.number from issues p where p.id = ${issues.parentId})`,
+  subIssues: sql<number>`(select count(*)::int from issues c where c.parent_id = ${issues.id})`,
+  subIssuesDone: sql<number>`(select count(*)::int from issues c where c.parent_id = ${issues.id} and c.status = 'done')`,
   assignee: { id: users.id, name: users.name, handle: users.handle, image: users.image },
 };
 
@@ -336,7 +382,7 @@ export async function getIssue(actor: Actor, ref: string) {
   const { issue, project } = row;
 
   const person = { id: users.id, name: users.name, handle: users.handle, image: users.image };
-  const [[creator], chosen, thread, files, pulls] = await Promise.all([
+  const [[creator], chosen, thread, files, pulls, [parent], children] = await Promise.all([
     db
       .select(person)
       .from(users)
@@ -383,12 +429,19 @@ export async function getIssue(actor: Actor, ref: string) {
       .innerJoin(pullRequests, eq(pullRequests.id, issuePullRequests.pullRequestId))
       .where(and(eq(issuePullRequests.issueId, issue.id), eq(issuePullRequests.mentioned, true)))
       .orderBy(desc(pullRequests.number)),
+    db
+      .select({ number: issues.number, title: issues.title })
+      .from(issues)
+      .where(eq(issues.id, issue.parentId ?? "")),
+    selectSummaries().where(eq(issues.parentId, issue.id)).orderBy(asc(issues.number)),
   ]);
   return {
     ...issue,
     ref: `${project.key}-${issue.number}`,
     project,
     creator: creator ?? null,
+    parent: parent ? { ref: `${project.key}-${parent.number}`, title: parent.title } : null,
+    subIssues: await withLabels(children),
     labelIds: chosen.map((label) => label.id),
     comments: thread,
     attachments: files,
