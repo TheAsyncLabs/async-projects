@@ -115,10 +115,16 @@ export async function createProjectAction(_: unknown, form: FormData): Promise<R
       name: field(form, "name"),
       key: field(form, "key"),
       description: field(form, "description"),
+      private: form.has("private"),
     }),
   );
   if (!result.ok) return result;
-  redirect(`/p/${result.data.key}`);
+  // A private project starts with admins only, so go straight to choosing people.
+  redirect(result.data.private ? `/p/${result.data.key}/settings` : `/p/${result.data.key}`);
+}
+
+export async function setProjectAccessAction(projectId: string, input: { private: boolean; memberIds: string[] }) {
+  return act((actor) => projects.setProjectAccess(actor, projectId, input));
 }
 
 export async function updateProjectAction(projectId: string, _: unknown, form: FormData) {

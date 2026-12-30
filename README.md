@@ -36,11 +36,14 @@ Nobody gets in without an invite. An invite is for one email address and lasts 1
 
 | | Member | Admin |
 | --- | --- | --- |
-| See every project; create and edit issues, comments, labels and files | Yes | Yes |
+| See projects open to everyone; create and edit issues, comments, labels and files | Yes | Yes |
+| The same in a private project | If added to it | Yes |
 | Edit or delete a comment | Own only | Own only |
 | Delete an issue or file | Own only | Any |
-| Create, edit or archive projects; delete labels; link GitHub | No | Yes |
+| Create, edit or archive projects; choose who sees them; delete labels; link GitHub | No | Yes |
 | Invite or remove people, change roles | No | Yes |
+
+A private project is hidden completely: other members do not see it in lists, cannot open its links or files, and cannot be assigned or mentioned there. Set this when you create a project, or later under its Settings.
 
 Removing someone signs them out immediately. Their issues and comments stay.
 
@@ -94,7 +97,7 @@ To test webhooks against your own machine, forward them to `/api/github/webhook`
 ## Deploy to Vercel
 
 1. Import the repository in Vercel. It detects Next.js and runs the `vercel-build` script, which applies migrations and then builds.
-2. Add a Neon Postgres database from Vercel's Storage tab. Turn on a separate database branch for previews, so a preview never migrates production data.
+2. Add a Neon Postgres database from Vercel's Storage tab. Preview builds do not apply migrations, in case they share the production database. If you turn on a separate database branch for previews, set `MIGRATE_PREVIEWS=true` for Preview.
 3. Create a Blob store with **private** access and connect it to the project.
 4. Set up at least one way to sign in: the GitHub App above, or Resend with a verified sending domain and an API key with sending access only. Without Resend, the app sends no email, so you send people the address yourself after inviting them.
 5. Set the remaining variables from `.env.example`. Set `APP_URL` for Production only, so preview links open the preview. Use a different `AUTH_SECRET` for previews.

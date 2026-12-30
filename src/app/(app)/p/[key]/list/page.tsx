@@ -5,7 +5,7 @@ import { Filters } from "@/components/filters";
 import { IssueRows } from "@/components/issue-rows";
 import { ProjectHeader } from "@/components/project-header";
 import { listIssues } from "@/server/services/issues";
-import { listActivePeople } from "@/server/services/people";
+import { listProjectPeople } from "@/server/services/people";
 import { getProject, listLabels } from "@/server/services/projects";
 import { orNotFound, requireUser } from "@/server/session";
 
@@ -29,7 +29,7 @@ export default async function ListPage({ params, searchParams }: Props) {
 
   const [result, people, labels] = await Promise.all([
     listIssues(user, project.id, { ...values, page: Number(query.page) }),
-    listActivePeople(user),
+    listProjectPeople(user, project.id),
     listLabels(user, project.id),
   ]);
   const path = `/p/${project.key}/list`;

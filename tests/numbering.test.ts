@@ -21,7 +21,7 @@ test("a failed create leaves no gap, and a deleted number is never reused", asyn
   const user = await makeUser();
   const project = await makeProject("NUM");
   const first = await createIssue(user, project.id, { title: "One" });
-  await expect(createIssue(user, project.id, { title: "Bad", assigneeId: "nobody" })).rejects.toThrow("active member");
+  await expect(createIssue(user, project.id, { title: "Bad", assigneeId: "nobody" })).rejects.toThrow("does not have access");
   const second = await createIssue(user, project.id, { title: "Two" });
   expect([first.ref, second.ref]).toEqual(["NUM-1", "NUM-2"]);
   await deleteIssue(user, second.id);

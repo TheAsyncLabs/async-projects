@@ -12,11 +12,13 @@ import {
   type Result,
   revokeInviteAction,
   setArchivedAction,
+  setProjectAccessAction,
   unlinkRepoAction,
   updateProfileAction,
   updateProjectAction,
 } from "@/app/actions";
 import type { Role } from "@/lib/constants";
+import { Avatar, type Person } from "./bits";
 import type { LabelOption } from "./fields";
 import { ConfirmButton, ErrorText, useAction } from "./ui";
 
@@ -42,6 +44,7 @@ export function NewProjectForm() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [key, setKey] = useState<string | null>(null);
+  const [isPrivate, setIsPrivate] = useState(false);
   const shownKey = key ?? suggestKey(name);
   return (
     <form action={action} className="space-y-4">
@@ -76,6 +79,13 @@ export function NewProjectForm() {
         </label>
         <input id="description" name="description" className="field" maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} />
       </div>
+      <label className="flex items-start gap-2.5 text-sm">
+        <input type="checkbox" name="private" className="mt-0.5 size-4 shrink-0 accent-accent" checked={isPrivate} onChange={(event) => setIsPrivate(event.target.checked)} />
+        <span>
+          <span className="block font-medium">Private</span>
+          <span className="text-muted">Only admins and the people you choose next can see it.</span>
+        </span>
+      </label>
       <Outcome state={state} success="" />
       <button className="btn btn-primary" disabled={pending}>
         Create project
@@ -103,6 +113,91 @@ export function ProjectForm({ projectId, name, description }: { projectId: strin
       <Outcome state={state} success="Saved." />
       <button className="btn btn-primary" disabled={pending}>
         Save
+      </button>
+    </form>
+  );
+}
+
+export function ProjectAccess({
+  projectId,
+  isPrivate,
+  people,
+}: {
+  projectId: string;
+  isPrivate: boolean;
+  people: (Person & { hasAccess: boolean })[];
+}) {
+  const { run, pending, error } = useAction();
+  const [restricted, setRestricted] = useState(isPrivate);
+  const [chosen, setChosen] = useState(() => new Set(people.filter((person) => person.hasAccess).map((person) => person.id)));
+  const [saved, setSaved] = useState(false);
+  const toggle = (id: string) => {
+    const next = new Set(chosen);
+    if (!next.delete(id)) next.add(id);
+    setChosen(next);
+    setSaved(false);
+  };
+  const options = [
+    { value: false, label: "Everyone", hint: "All members can see and work in this project." },
+    { value: true, label: "Private", hint: "Only admins and the people you choose. Nobody else can tell it exists." },
+  ];
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setSaved(false);
+        run(
+          () => setProjectAccessAction(projectId, { private: restricted, memberIds: restricted ? [...chosen] : [] }),
+          () => setSaved(true),
+        );
+      }}
+    >
+      <fieldset className="space-y-2.5" disabled={pending}>
+        <legend className="sr-only">Who can see this project</legend>
+        {options.map(({ value, label, hint }) => (
+          <label key={label} className="flex items-start gap-2.5 text-sm">
+            <input
+              type="radio"
+              name="access"
+              className="mt-0.5 size-4 shrink-0 accent-accent"
+              checked={restricted === value}
+              onChange={() => {
+                setRestricted(value);
+                setSaved(false);
+              }}
+            />
+            <span>
+              <span className="block font-medium">{label}</span>
+              <span className="text-muted">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {restricted &&
+        (people.length ? (
+          <fieldset className="max-h-72 divide-y overflow-y-auto rounded-lg border" disabled={pending}>
+            <legend className="sr-only">People with access</legend>
+            {people.map((person) => (
+              <label key={person.id} className="flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-hover">
+                <input type="checkbox" className="size-4 shrink-0 accent-accent" checked={chosen.has(person.id)} onChange={() => toggle(person.id)} />
+                <Avatar person={person} />
+                <span className="truncate">{person.name ?? person.handle}</span>
+                <span className="ml-auto truncate text-muted">@{person.handle}</span>
+              </label>
+            ))}
+          </fieldset>
+        ) : (
+          <p className="text-sm text-muted">There is nobody to choose yet. Everyone here is an admin, and admins see every project.</p>
+        ))}
+      <ErrorText>{error}</ErrorText>
+      {saved && (
+        <p role="status" className="text-sm text-good">
+          Saved.
+        </p>
+      )}
+      <button className="btn btn-primary" disabled={pending}>
+        Save access
       </button>
     </form>
   );

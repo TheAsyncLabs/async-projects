@@ -3,10 +3,11 @@ import { db } from "../db";
 import { AppError, notFound } from "../errors";
 import { listInstalledRepos, type Repo } from "../github/app";
 import { repoLinks } from "../schema";
-import { type Actor, requireActor, requireAdmin, writableProject } from "./access";
+import { type Actor, readableProject, requireActor, requireAdmin, writableProject } from "./access";
 
 export async function getRepoLink(actor: Actor, projectId: string) {
   requireActor(actor);
+  await readableProject(db, actor, projectId);
   return (await db.query.repoLinks.findFirst({ where: eq(repoLinks.projectId, projectId) })) ?? null;
 }
 
@@ -22,7 +23,7 @@ export async function linkRepo(
   loadRepos: () => Promise<Repo[]> = listInstalledRepos,
 ) {
   requireAdmin(actor);
-  await writableProject(db, projectId);
+  await writableProject(db, actor, projectId);
   // The browser only sends an ID. Name and installation come from GitHub itself.
   const repo = (await loadRepos()).find((candidate) => candidate.id === repoId);
   if (!repo) throw new AppError("The GitHub App is not installed on that repository.", 404);

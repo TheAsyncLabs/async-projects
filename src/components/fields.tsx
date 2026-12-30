@@ -78,7 +78,7 @@ export function IssueFields({
 }) {
   const assignees: [string, string][] = [["", "Unassigned"], ...people.map((p): [string, string] => [p.id, p.name ?? p.handle])];
   if (formerAssignee && !people.some((person) => person.id === formerAssignee.id))
-    assignees.push([formerAssignee.id, `${formerAssignee.name ?? formerAssignee.handle} (left)`]);
+    assignees.push([formerAssignee.id, `${formerAssignee.name ?? formerAssignee.handle} (no access)`]);
   return (
     <div className="grid grid-cols-2 gap-3">
       <Select

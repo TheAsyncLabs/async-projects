@@ -102,9 +102,25 @@ export const projects = pgTable("projects", {
   description: text("description").notNull().default(""),
   /** The last issue number handed out. Only ever changed by createIssue. */
   lastIssueNumber: integer("last_issue_number").notNull().default(0),
+  /** Only admins and the people in projectMembers can see a private project. */
+  private: boolean("private").notNull().default(false),
   archivedAt: ts("archived_at"),
   createdAt: createdAt(),
 });
+
+/** Who may open a private project. Empty for projects everyone can see. */
+export const projectMembers = pgTable(
+  "project_members",
+  {
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.userId] }), index().on(t.userId)],
+);
 
 export const labels = pgTable(
   "labels",

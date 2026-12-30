@@ -1,6 +1,7 @@
 import clsx from "clsx";
+import { Lock } from "lucide-react";
 import Link from "next/link";
-import { listActivePeople } from "@/server/services/people";
+import { listProjectPeople } from "@/server/services/people";
 import { listLabels } from "@/server/services/projects";
 import type { Actor } from "@/server/services/access";
 import { NewIssueButton } from "./new-issue";
@@ -11,10 +12,10 @@ export async function ProjectHeader({
   tab,
 }: {
   actor: Actor;
-  project: { id: string; key: string; name: string; archivedAt: Date | null };
+  project: { id: string; key: string; name: string; private: boolean; archivedAt: Date | null };
   tab: "board" | "list" | "settings";
 }) {
-  const [people, labels] = await Promise.all([listActivePeople(actor), listLabels(actor, project.id)]);
+  const [people, labels] = await Promise.all([listProjectPeople(actor, project.id), listLabels(actor, project.id)]);
   const tabs = [
     { id: "board", label: "Board", href: `/p/${project.key}` },
     { id: "list", label: "List", href: `/p/${project.key}/list` },
@@ -23,7 +24,10 @@ export async function ProjectHeader({
   return (
     <header className="space-y-3 px-4 pt-5 pb-4 md:px-6">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="truncate text-xl font-semibold">{project.name}</h1>
+        <h1 className="flex min-w-0 items-center gap-2 text-xl font-semibold">
+          <span className="truncate">{project.name}</span>
+          {project.private && <Lock className="size-4 shrink-0 text-muted" aria-label="Private" role="img" />}
+        </h1>
         {!project.archivedAt && (
           <NewIssueButton
             projectId={project.id}

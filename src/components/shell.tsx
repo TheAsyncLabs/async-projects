@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { AtSign, CircleUser, House, LogOut, Menu, Moon, Plus, Sun, Users, X } from "lucide-react";
+import { AtSign, CircleUser, House, Lock, LogOut, Menu, Moon, Plus, Sun, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -10,7 +10,7 @@ import { Avatar, type Person } from "./bits";
 
 type Props = {
   user: Person & { role: string };
-  projects: { key: string; name: string }[];
+  projects: { key: string; name: string; isPrivate: boolean }[];
   unread: number;
 };
 
@@ -85,6 +85,7 @@ function Nav({ user, projects, unread }: Props) {
           >
             <span className="w-12 shrink-0 truncate font-mono text-xs">{project.key}</span>
             <span className="truncate">{project.name}</span>
+            {project.isPrivate && <Lock className="ml-auto size-3.5 shrink-0" aria-label="Private" role="img" />}
           </NavLink>
         ))}
         {!projects.length && <p className="px-2.5 text-sm text-muted">None yet</p>}
