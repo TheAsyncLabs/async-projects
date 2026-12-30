@@ -16,7 +16,7 @@ import {
   users,
 } from "../schema";
 import { deleteFile } from "../storage";
-import { type Actor, requireActor, writableProject } from "./access";
+import { type Actor, canSee, readableProject, requireActor, visibleTo, writableProject } from "./access";
 
 const GAP = 1024;
 
@@ -44,10 +44,13 @@ const updateSchema = z.object(fields).partial();
 export type CreateIssueInput = z.input<typeof createSchema>;
 export type UpdateIssueInput = z.input<typeof updateSchema>;
 
-async function assertAssignable(tx: Tx, assigneeId: string | null | undefined) {
+async function assertAssignable(tx: Tx, project: { id: string; private: boolean }, assigneeId: string | null | undefined) {
   if (!assigneeId) return;
-  const person = await tx.query.users.findFirst({ where: and(eq(users.id, assigneeId), isNull(users.deactivatedAt)) });
-  if (!person) throw new AppError("That person is not an active member.");
+  const [person] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.id, assigneeId), canSee(project)));
+  if (!person) throw new AppError("That person does not have access to this project.");
 }
 
 async function setLabels(tx: Tx, issueId: string, projectId: string, labelIds: string[]) {
@@ -76,6 +79,7 @@ export async function createIssue(actor: Actor, projectId: string, input: Create
   requireActor(actor);
   const { labelIds, ...values } = createSchema.parse(input);
   return db.transaction(async (tx) => {
+    await readableProject(tx, actor, projectId);
     // This update locks the project row until commit. Issues created at the same
     // moment queue here, so each gets the next number and a rollback leaves no gap.
     const [project] = await tx
@@ -85,7 +89,7 @@ export async function createIssue(actor: Actor, projectId: string, input: Create
       .returning();
     if (!project) throw notFound("Project");
     if (project.archivedAt) throw forbidden("This project is archived. An admin can restore it.");
-    await assertAssignable(tx, values.assigneeId);
+    await assertAssignable(tx, project, values.assigneeId);
     const [issue] = await tx
       .insert(issues)
       .values({
@@ -101,19 +105,18 @@ export async function createIssue(actor: Actor, projectId: string, input: Create
   });
 }
 
-async function lockIssue(tx: Tx, issueId: string) {
+async function lockIssue(tx: Tx, actor: Actor, issueId: string) {
   const [issue] = await tx.select().from(issues).where(eq(issues.id, issueId)).for("update");
   if (!issue) throw notFound("Issue");
-  await writableProject(tx, issue.projectId);
-  return issue;
+  return { issue, project: await writableProject(tx, actor, issue.projectId, "Issue") };
 }
 
 export async function updateIssue(actor: Actor, issueId: string, input: UpdateIssueInput) {
   requireActor(actor);
   const { labelIds, ...changes } = updateSchema.parse(input);
   await db.transaction(async (tx) => {
-    const issue = await lockIssue(tx, issueId);
-    await assertAssignable(tx, changes.assigneeId);
+    const { issue, project } = await lockIssue(tx, actor, issueId);
+    await assertAssignable(tx, project, changes.assigneeId);
     const position =
       changes.status && changes.status !== issue.status
         ? { position: await topPosition(tx, issue.projectId, changes.status) }
@@ -137,7 +140,7 @@ export async function moveIssue(actor: Actor, issueId: string, input: { status: 
     if (!found) throw notFound("Issue");
     // Locking the project keeps two people's drags in the same column consistent.
     await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, found.projectId)).for("update");
-    const issue = await lockIssue(tx, issueId);
+    const { issue } = await lockIssue(tx, actor, issueId);
     const column = await tx
       .select({ id: issues.id, position: issues.position })
       .from(issues)
@@ -173,7 +176,7 @@ export async function moveIssue(actor: Actor, issueId: string, input: { status: 
 export async function deleteIssue(actor: Actor, issueId: string) {
   requireActor(actor);
   const { files, projectKey } = await db.transaction(async (tx) => {
-    const issue = await lockIssue(tx, issueId);
+    const { issue, project } = await lockIssue(tx, actor, issueId);
     if (issue.creatorId !== actor.id && actor.role !== "admin")
       throw forbidden("Only the person who created an issue, or an admin, can delete it.");
     const rows = await tx
@@ -181,7 +184,7 @@ export async function deleteIssue(actor: Actor, issueId: string) {
       .from(attachments)
       .where(eq(attachments.issueId, issueId));
     await tx.delete(issues).where(eq(issues.id, issueId));
-    return { files: rows, projectKey: (await writableProject(tx, issue.projectId)).key };
+    return { files: rows, projectKey: project.key };
   });
   await Promise.all(files.map((file) => deleteFile(file.key)));
   return projectKey;
@@ -234,6 +237,7 @@ export type IssueSummary = Awaited<ReturnType<typeof listIssues>>["issues"][numb
 
 export async function getBoard(actor: Actor, projectId: string) {
   requireActor(actor);
+  await readableProject(db, actor, projectId);
   const inProject = eq(issues.projectId, projectId);
   const [open, done] = await Promise.all([
     selectSummaries()
@@ -267,6 +271,7 @@ const oneOf = <T extends string>(options: readonly T[], value: string | undefine
 
 export async function listIssues(actor: Actor, projectId: string, filters: IssueFilters = {}) {
   requireActor(actor);
+  await readableProject(db, actor, projectId);
   const where: (SQL | undefined)[] = [eq(issues.projectId, projectId)];
 
   const q = filters.q?.trim().slice(0, 200);
@@ -312,7 +317,7 @@ export async function listIssues(actor: Actor, projectId: string, filters: Issue
 export async function listAssignedToMe(actor: Actor) {
   requireActor(actor);
   const rows = await selectSummaries()
-    .where(and(eq(issues.assigneeId, actor.id), ne(issues.status, "done"), isNull(projects.archivedAt)))
+    .where(and(visibleTo(actor), eq(issues.assigneeId, actor.id), ne(issues.status, "done"), isNull(projects.archivedAt)))
     .orderBy(asc(issues.priority), desc(issues.updatedAt))
     .limit(50);
   return withLabels(rows);
@@ -326,7 +331,7 @@ export async function getIssue(actor: Actor, ref: string) {
     .select({ issue: issues, project: projects })
     .from(issues)
     .innerJoin(projects, eq(projects.id, issues.projectId))
-    .where(and(eq(projects.key, parsed.key), eq(issues.number, parsed.number)));
+    .where(and(eq(projects.key, parsed.key), eq(issues.number, parsed.number), visibleTo(actor)));
   if (!row) throw notFound("Issue");
   const { issue, project } = row;
 

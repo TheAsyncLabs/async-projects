@@ -4,8 +4,8 @@ import { ROLES, type Role } from "@/lib/constants";
 import { db, type DbOrTx, type Tx } from "../db";
 import { initialAdminEmail } from "../env";
 import { AppError, notFound } from "../errors";
-import { accounts, invites, sessions, users, verificationTokens } from "../schema";
-import { type Actor, requireActor, requireAdmin } from "./access";
+import { accounts, invites, projectMembers, sessions, users, verificationTokens } from "../schema";
+import { type Actor, canSee, readableProject, requireActor, requireAdmin } from "./access";
 
 const INVITE_DAYS = 14;
 const emailSchema = z.email("Enter a valid email address.").max(254);
@@ -88,12 +88,14 @@ export async function admitUser(input: {
 
 // ---------------------------------------------------------------- reading
 
-export async function listActivePeople(actor: Actor) {
+/** The people who can be assigned or mentioned in a project: the ones who can see it. */
+export async function listProjectPeople(actor: Actor, projectId: string) {
   requireActor(actor);
+  const project = await readableProject(db, actor, projectId);
   return db
     .select({ id: users.id, name: users.name, handle: users.handle, image: users.image })
     .from(users)
-    .where(isNull(users.deactivatedAt))
+    .where(canSee(project))
     .orderBy(asc(users.name));
 }
 
@@ -185,6 +187,8 @@ export async function removeMember(actor: Actor, userId: string) {
       .returning({ email: users.email });
     if (!user) throw notFound("Member");
     await tx.delete(sessions).where(eq(sessions.userId, userId));
+    // Someone invited back later has to be given access to private projects again.
+    await tx.delete(projectMembers).where(eq(projectMembers.userId, userId));
     await tx.delete(accounts).where(eq(accounts.userId, userId));
     await tx.delete(verificationTokens).where(eq(verificationTokens.identifier, user.email));
   });

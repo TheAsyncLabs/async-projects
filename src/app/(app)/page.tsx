@@ -1,3 +1,4 @@
+import { Lock } from "lucide-react";
 import Link from "next/link";
 import { Empty } from "@/components/bits";
 import { IssueRows } from "@/components/issue-rows";
@@ -38,7 +39,10 @@ export default async function HomePage() {
               <li key={project.id}>
                 <Link href={`/p/${project.key}`} className="block h-full rounded-xl border bg-raised p-4 shadow-card hover:border-muted/50">
                   <span className="flex items-baseline justify-between gap-3">
-                    <span className="truncate font-medium">{project.name}</span>
+                    <span className="flex min-w-0 items-center gap-1.5 font-medium">
+                      <span className="truncate">{project.name}</span>
+                      {project.private && <Lock className="size-3.5 shrink-0 text-muted" aria-label="Private" role="img" />}
+                    </span>
                     <span className="font-mono text-xs text-muted">{project.key}</span>
                   </span>
                   {project.description && <span className="mt-1 line-clamp-2 block text-sm text-muted">{project.description}</span>}

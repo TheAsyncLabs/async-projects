@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { ArchiveProject, LabelList, LinkRepoForm, ProjectForm, UnlinkRepo } from "@/components/forms";
+import { ArchiveProject, LabelList, LinkRepoForm, ProjectAccess, ProjectForm, UnlinkRepo } from "@/components/forms";
 import { ProjectHeader } from "@/components/project-header";
 import { isGitHubAppConfigured } from "@/server/github/app";
-import { getProject, listLabels } from "@/server/services/projects";
+import { getProject, getProjectAccess, listLabels } from "@/server/services/projects";
 import { getRepoLink, listLinkableRepos } from "@/server/services/repo-links";
 import { orNotFound, requireAdminPage } from "@/server/session";
 
@@ -11,13 +11,21 @@ export const metadata: Metadata = { title: "Project settings" };
 export default async function SettingsPage({ params }: { params: Promise<{ key: string }> }) {
   const user = await requireAdminPage();
   const project = await orNotFound(getProject(user, (await params).key));
-  const [labels, link] = await Promise.all([listLabels(user, project.id), getRepoLink(user, project.id)]);
+  const [labels, link, people] = await Promise.all([
+    listLabels(user, project.id),
+    getRepoLink(user, project.id),
+    getProjectAccess(user, project.id),
+  ]);
   const archived = Boolean(project.archivedAt);
   return (
     <div>
       <ProjectHeader actor={user} project={project} tab="settings" />
       <div className="max-w-xl space-y-10 px-4 pb-12 md:px-6">
         <ProjectForm projectId={project.id} name={project.name} description={project.description} />
+        <section className="space-y-3">
+          <h2 className="font-semibold">Who can see it</h2>
+          <ProjectAccess projectId={project.id} isPrivate={project.private} people={people} />
+        </section>
         <section className="space-y-3">
           <h2 className="font-semibold">GitHub</h2>
           {link ? (

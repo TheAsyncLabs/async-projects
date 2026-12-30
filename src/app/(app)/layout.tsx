@@ -10,7 +10,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <Shell
       user={{ id: user.id, name: user.name, handle: user.handle, image: user.image, role: user.role }}
-      projects={projects.map(({ key, name }) => ({ key, name }))}
+      projects={projects.map(({ key, name, private: isPrivate }) => ({ key, name, isPrivate }))}
       unread={unread}
     >
       <RefreshOnFocus />

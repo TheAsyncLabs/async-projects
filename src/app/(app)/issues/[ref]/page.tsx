@@ -7,7 +7,7 @@ import { Attachments, DeleteIssue, IssueBody, IssueSettings, NewComment, OwnComm
 import { Markdown } from "@/components/markdown";
 import { timeAgo } from "@/lib/format";
 import { getIssue } from "@/server/services/issues";
-import { listActivePeople } from "@/server/services/people";
+import { listProjectPeople } from "@/server/services/people";
 import { listLabels, listProjects } from "@/server/services/projects";
 import { orNotFound, requireUser } from "@/server/session";
 
@@ -32,17 +32,17 @@ export default async function IssuePage({ params }: Props) {
   const issue = await loadIssue((await params).ref);
   const { project } = issue;
   const [people, labels, projects] = await Promise.all([
-    listActivePeople(user),
+    listProjectPeople(user, project.id),
     listLabels(user, project.id),
     listProjects(user, { archived: true }),
   ]);
   const readOnly = Boolean(project.archivedAt);
   const isAdmin = user.role === "admin";
   const references = { handles: people.map((person) => person.handle), projectKeys: projects.map((p) => p.key) };
-  // Someone who left stays visible as the assignee until the issue is reassigned.
+  // Someone who left, or lost access, stays visible as the assignee until the issue is reassigned.
   const formerAssignee =
     issue.assigneeId && !people.some((person) => person.id === issue.assigneeId)
-      ? { id: issue.assigneeId, name: "Former member", handle: "", image: null }
+      ? { id: issue.assigneeId, name: "Previous assignee", handle: "", image: null }
       : null;
 
   return (
