@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f7f6f5;
+  --raised: #ffffff;
+  --hover: #efedeb;
+  --line: #e6e3e0;
+  --ink: #141414;
+  --muted: #69635e;
+  --accent-text: #b4410f;
+  --danger: #b92c2c;
+  --good: #1c7a43;
+  --shade: 0 1px 2px rgb(20 20 20 / 0.06);
+}
+
+/* Follows the device until someone picks a theme; the choice is kept in a cookie. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    color-scheme: dark;
+    --bg: #0b0b0b;
+    --surface: #121212;
+    --raised: #1a1a1a;
+    --hover: #222222;
+    --line: #292929;
+    --ink: #f5f5f5;
+    --muted: #a09b97;
+    --accent-text: #f58a61;
+    --danger: #f28080;
+    --good: #5cc98a;
+    --shade: none;
+  }
+}
+:root.dark {
+  color-scheme: dark;
+  --bg: #0b0b0b;
+  --surface: #121212;
+  --raised: #1a1a1a;
+  --hover: #222222;
+  --line: #292929;
+  --ink: #f5f5f5;
+  --muted: #a09b97;
+  --accent-text: #f58a61;
+  --danger: #f28080;
+  --good: #5cc98a;
+  --shade: none;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: #f06b3a;
+  --color-accent-ink: #1c0b04;
+  --color-accent-text: var(--accent-text);
+  --color-danger: var(--danger);
+  --color-good: var(--good);
+  --shadow-card: var(--shade);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  button:not(:disabled),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid #f06b3a;
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.5);
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap transition-colors disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-accent text-accent-ink hover:bg-[#f47d50];
+  }
+  .btn-quiet {
+    @apply border bg-raised hover:bg-hover;
+  }
+  .btn-ghost {
+    @apply text-muted hover:bg-hover hover:text-ink;
+  }
+  .btn-danger {
+    @apply border text-danger hover:bg-hover;
+  }
+  /* 16px on phones, so iOS does not zoom in when a field gets focus. */
+  .field {
+    @apply w-full min-w-0 rounded-lg border bg-raised px-3 text-base placeholder:text-muted sm:text-sm;
+  }
+  input.field,
+  select.field {
+    @apply h-10 sm:h-9;
+  }
+  textarea.field {
+    @apply py-2 leading-relaxed;
+  }
+  .label {
+    @apply mb-1.5 block text-sm font-medium;
+  }
+  .md {
+    @apply text-[15px] leading-relaxed wrap-anywhere;
+  }
+  .md > * + * {
+    @apply mt-3;
+  }
+  .md :is(h1, h2, h3, h4) {
+    @apply mt-5 text-base font-semibold;
+  }
+  .md a {
+    @apply text-accent-text underline underline-offset-2;
+  }
+  .md ul {
+    @apply list-disc pl-5;
+  }
+  .md ol {
+    @apply list-decimal pl-5;
+  }
+  .md li.task-list-item {
+    @apply -ml-5 list-none;
+  }
+  .md code {
+    @apply rounded bg-hover px-1 py-0.5 font-mono text-[0.88em];
+  }
+  .md pre {
+    @apply overflow-x-auto rounded-lg border bg-surface p-3;
+  }
+  .md pre code {
+    @apply bg-transparent p-0;
+  }
+  .md blockquote {
+    @apply border-l-2 pl-3 text-muted;
+  }
+  .md table {
+    @apply block overflow-x-auto;
+  }
+  .md :is(th, td) {
+    @apply border px-2.5 py-1 text-left;
+  }
+  .md img {
+    @apply max-h-96 rounded-lg border;
+  }
+}

@@ -172,7 +172,7 @@ export async function moveIssue(actor: Actor, issueId: string, input: { status: 
 
 export async function deleteIssue(actor: Actor, issueId: string) {
   requireActor(actor);
-  const { files, projectId } = await db.transaction(async (tx) => {
+  const { files, projectKey } = await db.transaction(async (tx) => {
     const issue = await lockIssue(tx, issueId);
     if (issue.creatorId !== actor.id && actor.role !== "admin")
       throw forbidden("Only the person who created an issue, or an admin, can delete it.");
@@ -181,10 +181,10 @@ export async function deleteIssue(actor: Actor, issueId: string) {
       .from(attachments)
       .where(eq(attachments.issueId, issueId));
     await tx.delete(issues).where(eq(issues.id, issueId));
-    return { files: rows, projectId: issue.projectId };
+    return { files: rows, projectKey: (await writableProject(tx, issue.projectId)).key };
   });
   await Promise.all(files.map((file) => deleteFile(file.key)));
-  return projectId;
+  return projectKey;
 }
 
 // ---------------------------------------------------------------- reading

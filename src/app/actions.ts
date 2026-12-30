@@ -66,8 +66,10 @@ export async function moveIssueAction(issueId: string, input: { status: Status; 
   return act(async (actor) => void (await issues.moveIssue(actor, issueId, input)));
 }
 
-export async function deleteIssueAction(issueId: string) {
-  return act(async (actor) => void (await issues.deleteIssue(actor, issueId)));
+export async function deleteIssueAction(issueId: string): Promise<Result> {
+  const result = await act((actor) => issues.deleteIssue(actor, issueId));
+  if (!result.ok) return result;
+  redirect(`/p/${result.data}`);
 }
 
 export async function deleteAttachmentAction(attachmentId: string) {

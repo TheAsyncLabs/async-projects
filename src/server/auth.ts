@@ -17,7 +17,8 @@ declare module "next-auth" {
   }
 }
 
-const CHECK_EMAIL = "/sign-in/check-email";
+/** Exactly where Auth.js goes after sending a link, so both outcomes look the same. */
+const LINK_SENT = "/api/auth/verify-request?provider=email&type=email";
 const LINK_MINUTES = 15;
 
 const base = DrizzleAdapter(db, {
@@ -108,14 +109,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth(
     adapter,
     trustHost: true,
     session: { strategy: "database", maxAge: 30 * 86_400, updateAge: 86_400 },
-    pages: { signIn: "/sign-in", error: "/sign-in", verifyRequest: CHECK_EMAIL },
+    pages: { signIn: "/sign-in", error: "/sign-in", verifyRequest: "/sign-in/check-email" },
     providers: isGitHubSignInEnabled() ? [emailLink, github] : [emailLink],
     callbacks: {
       async signIn({ user, email }) {
         const allowed = await canSignIn(user.email);
         if (email?.verificationRequest) {
           // Same answer whether or not the address was invited, so nobody can probe for members.
-          return allowed && !(await tooManyLinks(user.email!)) ? true : CHECK_EMAIL;
+          return allowed && !(await tooManyLinks(user.email!)) ? true : LINK_SENT;
         }
         return allowed;
       },
