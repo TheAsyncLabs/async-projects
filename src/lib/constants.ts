@@ -31,3 +31,6 @@ export const MAX_ATTACHMENTS_PER_ISSUE = 20;
 
 /** The Done column only shows the most recent issues; the list shows all of them. */
 export const DONE_COLUMN_LIMIT = 50;
+
+/** Issues shown per status on one person's Team status page. */
+export const PERSON_STATUS_LIMIT = 50;

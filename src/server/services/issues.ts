@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, exists, ilike, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, ilike, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { DONE_COLUMN_LIMIT, PRIORITIES, STATUSES, TYPES, type Status } from "@/lib/constants";
+import { DONE_COLUMN_LIMIT, PERSON_STATUS_LIMIT, PRIORITIES, STATUSES, TYPES, type Status } from "@/lib/constants";
 import { parseIssueRef } from "@/lib/issue-ref";
 import { db, type Tx } from "../db";
 import { AppError, forbidden, notFound } from "../errors";
@@ -16,7 +16,7 @@ import {
   users,
 } from "../schema";
 import { deleteFile } from "../storage";
-import { type Actor, canSee, readableProject, requireActor, visibleTo, writableProject } from "./access";
+import { type Actor, canSee, readableProject, requireActor, requireAdmin, visibleTo, writableProject } from "./access";
 
 const GAP = 1024;
 
@@ -367,6 +367,58 @@ export async function listAssignedToMe(actor: Actor) {
     .orderBy(asc(issues.priority), desc(issues.updatedAt))
     .limit(50);
   return withLabels(rows);
+}
+
+/** Work that counts: everything solved, and open issues outside archived projects. */
+const counted = or(eq(issues.status, "done"), isNull(projects.archivedAt));
+
+/** How many issues each person has in each status. The row without a person is the unassigned work. */
+export async function getTeamStatus(actor: Actor) {
+  requireAdmin(actor);
+  const [people, totals] = await Promise.all([
+    db
+      .select({ id: users.id, name: users.name, handle: users.handle, image: users.image, deactivatedAt: users.deactivatedAt })
+      .from(users)
+      .orderBy(asc(users.name)),
+    db
+      .select({ assigneeId: issues.assigneeId, status: issues.status, total: count() })
+      .from(issues)
+      .innerJoin(projects, eq(projects.id, issues.projectId))
+      .where(counted)
+      .groupBy(issues.assigneeId, issues.status),
+  ]);
+  const countsFor = (personId: string | null) => {
+    const counts: Record<Status, number> = { todo: 0, in_progress: 0, in_review: 0, done: 0 };
+    for (const row of totals) if (row.assigneeId === personId) counts[row.status] = row.total;
+    return { counts, open: counts.todo + counts.in_progress + counts.in_review };
+  };
+  const rows = people.map(({ deactivatedAt, ...person }) => ({ person, left: deactivatedAt !== null, ...countsFor(person.id) }));
+  return {
+    // Someone who left only matters while they still hold open work.
+    people: rows.filter((row) => !row.left || row.open > 0),
+    unassigned: countsFor(null),
+  };
+}
+
+/** One person's issues in every project, newest change first. Null lists the unassigned ones. */
+export async function getPersonStatus(actor: Actor, personId: string | null) {
+  requireAdmin(actor);
+  const person = personId ? await db.query.users.findFirst({ where: eq(users.id, personId) }) : null;
+  if (personId && !person) throw notFound("Member");
+  const mine = personId ? eq(issues.assigneeId, personId) : isNull(issues.assigneeId);
+  const columns = await Promise.all(
+    STATUSES.map(async (status) => {
+      const rows = await selectSummaries()
+        .where(and(mine, eq(issues.status, status), counted))
+        .orderBy(desc(issues.updatedAt), desc(issues.number))
+        .limit(PERSON_STATUS_LIMIT + 1);
+      return { status, issues: await withLabels(rows.slice(0, PERSON_STATUS_LIMIT)), hasMore: rows.length > PERSON_STATUS_LIMIT };
+    }),
+  );
+  return {
+    person: person ? { id: person.id, name: person.name, handle: person.handle, image: person.image } : null,
+    columns,
+  };
 }
 
 export async function getIssue(actor: Actor, ref: string) {

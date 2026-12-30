@@ -56,7 +56,7 @@ const doors: Record<string, (actor: Actor) => Promise<unknown>> = {
 /** Reviewed by hand: admin-only, about the person themselves, or listing only what is visible (tested below). */
 const NO_DOOR = new Set([
   "projects.listProjects", "projects.createProject", "projects.updateProject", "projects.setArchived", "projects.deleteLabel",
-  "projects.getProjectAccess", "projects.setProjectAccess", "issues.listAssignedToMe", "issues.topPosition",
+  "projects.getProjectAccess", "projects.setProjectAccess", "issues.listAssignedToMe", "issues.getTeamStatus", "issues.getPersonStatus", "issues.topPosition",
   "comments.countUnreadMentions", "comments.listMentions", "comments.markMentionsRead",
   "repoLinks.listLinkableRepos", "repoLinks.linkRepo", "repoLinks.unlinkRepo",
   "people.normalizeEmail", "people.canSignIn", "people.pickAllowedEmail", "people.toHandle", "people.admitUser",
