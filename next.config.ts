@@ -19,6 +19,7 @@ const csp = [
 const nextConfig: NextConfig = {
   // Every page is private and per-user, so nothing is cached or prerendered on purpose.
   poweredByHeader: false,
+  devIndicators: { position: "bottom-right" },
   serverExternalPackages: ["pg"],
   turbopack: {
     root: import.meta.dirname,

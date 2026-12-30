@@ -30,7 +30,10 @@ if (!env.INITIAL_ADMIN_EMAIL) {
   console.log("INITIAL_ADMIN_EMAIL is not set. Sign in as admin@example.com; the link appears in this log.");
 }
 
-const next = spawn("node_modules/.bin/next", ["dev", ...process.argv.slice(2)], { stdio: "inherit", env });
+// Local only by default. To try it on a phone: npm run dev -- -H 0.0.0.0
+const args = process.argv.slice(2);
+if (!args.some((arg) => arg === "-H" || arg.startsWith("--hostname"))) args.push("-H", "localhost");
+const next = spawn("node_modules/.bin/next", ["dev", ...args], { stdio: "inherit", env });
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => next.kill(signal));
 next.on("exit", async (code) => {
   await stop();

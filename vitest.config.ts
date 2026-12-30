@@ -10,7 +10,7 @@ export default defineConfig({
         resolve: { alias },
         test: {
           name: "unit",
-          include: ["tests/*.test.ts"],
+          include: ["tests/*.test.{ts,tsx}"],
           globalSetup: "tests/global-setup.ts",
           setupFiles: "tests/setup.ts",
           server: { deps: { inline: ["next-auth"] } },
