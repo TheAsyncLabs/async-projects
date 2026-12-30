@@ -23,7 +23,7 @@ import { ConfirmButton, ErrorText, useAction } from "./ui";
 function Outcome({ state, success }: { state: Result<unknown> | null; success: string }) {
   if (!state) return null;
   return state.ok ? (
-    <p role="status" className="text-sm text-good">
+    <p role="status" className="text-sm wrap-anywhere text-good">
       {success}
     </p>
   ) : (
@@ -189,6 +189,9 @@ export function UnlinkRepo({ projectId, repo }: { projectId: string; repo: strin
   );
 }
 
+const inviteMessage = ({ email, emailed, signInUrl }: { email: string; emailed: boolean; signInUrl: string }) =>
+  emailed ? `Invited ${email}.` : `${email} can now sign in with GitHub. Send them this address: ${signInUrl}`;
+
 export function InviteForm() {
   const [state, action, pending] = useActionState(inviteAction, null);
   return (
@@ -200,10 +203,10 @@ export function InviteForm() {
           <option value="admin">Admin</option>
         </select>
         <button className="btn btn-primary h-10 sm:h-9" disabled={pending}>
-          Send invite
+          Invite
         </button>
       </div>
-      <Outcome state={state} success={state?.ok ? `Invited ${state.data.email}.` : ""} />
+      <Outcome state={state} success={state?.ok ? inviteMessage(state.data) : ""} />
     </form>
   );
 }

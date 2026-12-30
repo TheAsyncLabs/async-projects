@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import type { Role, Status } from "@/lib/constants";
 import { signOut } from "@/server/auth";
-import { appUrl } from "@/server/env";
+import { appUrl, isEmailEnabled } from "@/server/env";
 import { AppError } from "@/server/errors";
 import { publicMessage } from "@/server/http";
 import { sendMail } from "@/server/mail";
@@ -155,13 +155,16 @@ export async function unlinkRepoAction(projectId: string) {
 export async function inviteAction(_: unknown, form: FormData) {
   return act(async (actor) => {
     const invite = await people.inviteMember(actor, { email: field(form, "email"), role: field(form, "role") as Role });
-    mailLater({
-      to: invite.email,
-      subject: "You're invited to Async Projects",
-      lines: [`${actor.name} invited you to Async Projects.`, `Sign in with ${invite.email}. The invite lasts 14 days.`],
-      action: { label: "Accept the invite", url: `${appUrl()}/sign-in` },
-    });
-    return invite;
+    const signInUrl = `${appUrl()}/sign-in`;
+    const emailed = isEmailEnabled();
+    if (emailed)
+      mailLater({
+        to: invite.email,
+        subject: "You're invited to Async Projects",
+        lines: [`${actor.name} invited you to Async Projects.`, `Sign in with ${invite.email}. The invite lasts 14 days.`],
+        action: { label: "Accept the invite", url: signInUrl },
+      });
+    return { email: invite.email, emailed, signInUrl };
   });
 }
 

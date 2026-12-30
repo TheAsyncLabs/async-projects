@@ -6,7 +6,7 @@ import type { EmailConfig } from "next-auth/providers";
 import GitHub from "next-auth/providers/github";
 import type { Role } from "@/lib/constants";
 import { db } from "./db";
-import { appUrl } from "./env";
+import { appUrl, isEmailEnabled, isGitHubSignInEnabled } from "./env";
 import { sendMail } from "./mail";
 import { accounts, sessions, users, verificationTokens } from "./schema";
 import { admitUser, canSignIn, pickAllowedEmail } from "./services/people";
@@ -102,15 +102,13 @@ const github = GitHub({
   account: () => ({}),
 });
 
-export const isGitHubSignInEnabled = () => Boolean(process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET);
-
 export const { handlers, auth, signIn, signOut } = NextAuth(
   (): NextAuthConfig => ({
     adapter,
     trustHost: true,
     session: { strategy: "database", maxAge: 30 * 86_400, updateAge: 86_400 },
     pages: { signIn: "/sign-in", error: "/sign-in", verifyRequest: "/sign-in/check-email" },
-    providers: isGitHubSignInEnabled() ? [emailLink, github] : [emailLink],
+    providers: [...(isEmailEnabled() ? [emailLink] : []), ...(isGitHubSignInEnabled() ? [github] : [])],
     callbacks: {
       async signIn({ user, email }) {
         const allowed = await canSignIn(user.email);

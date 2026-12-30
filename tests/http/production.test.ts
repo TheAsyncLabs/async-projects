@@ -10,9 +10,33 @@ import { makeProject, makeUser } from "../helpers";
 
 // The real production build, over real HTTP, as seen by someone without an account.
 const PORT = 3200 + Math.floor(Math.random() * 500);
-const origin = `http://localhost:${PORT}`;
-let server: ChildProcess;
+const origin = `http://localhost:${PORT}`; // signs in with GitHub only
+const emailOrigin = `http://localhost:${PORT + 1}`; // signs in with email only
+const servers: ChildProcess[] = [];
 let log = "";
+
+async function startServer(address: string, settings: Record<string, string>) {
+  const cleared = ["RESEND_API_KEY", "EMAIL_FROM", "AUTH_GITHUB_ID", "AUTH_GITHUB_SECRET", "BLOB_READ_WRITE_TOKEN", "BLOB_STORE_ID"];
+  const env = {
+    ...process.env,
+    ...Object.fromEntries(cleared.map((name) => [name, ""])),
+    NODE_ENV: "production",
+    APP_URL: address,
+    ...settings,
+  } as NodeJS.ProcessEnv;
+  const server = spawn("node_modules/.bin/next", ["start", "-H", "localhost", "-p", new URL(address).port], { env });
+  servers.push(server);
+  for (const stream of [server.stdout, server.stderr]) stream?.on("data", (chunk) => (log += chunk));
+  for (let i = 0; i < 100; i++) {
+    const up = await fetch(`${address}/sign-in`).then(
+      (response) => response.ok,
+      () => false,
+    );
+    if (up) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`The server did not start:\n${log}`);
+}
 
 beforeAll(async () => {
   if (!existsSync(".next/BUILD_ID")) throw new Error("Run `npm run build` first, or use `npm run test:http`.");
@@ -21,21 +45,12 @@ beforeAll(async () => {
   const issue = await createIssue(user, project.id, { title: "Secret title" });
   await addComment(user, issue.id, "Secret comment");
 
-  const env = { ...process.env, NODE_ENV: "production", APP_URL: origin } as NodeJS.ProcessEnv;
-  for (const name of ["RESEND_API_KEY", "BLOB_READ_WRITE_TOKEN", "BLOB_STORE_ID"]) env[name] = "";
-  server = spawn("node_modules/.bin/next", ["start", "-H", "localhost", "-p", String(PORT)], { env });
-  for (const stream of [server.stdout, server.stderr]) stream?.on("data", (chunk) => (log += chunk));
-  for (let i = 0; i < 100; i++) {
-    const up = await fetch(`${origin}/sign-in`).then(
-      (response) => response.ok,
-      () => false,
-    );
-    if (up) return;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`The server did not start:\n${log}`);
+  await Promise.all([
+    startServer(origin, { AUTH_GITHUB_ID: "test-client", AUTH_GITHUB_SECRET: "test-secret" }),
+    startServer(emailOrigin, { RESEND_API_KEY: "test-key", EMAIL_FROM: "Test <test@example.com>" }),
+  ]);
 });
-afterAll(() => void server?.kill());
+afterAll(() => servers.forEach((server) => server.kill()));
 
 const cookies = ["", "authjs.session-token=made-up"];
 
@@ -61,29 +76,46 @@ test("files and uploads need a session", async () => {
   }
 });
 
-async function askForLink(email: string) {
-  const csrf = await fetch(`${origin}/api/auth/csrf`);
+async function startSignIn(address: string, provider: string, fields: Record<string, string> = {}) {
+  const csrf = await fetch(`${address}/api/auth/csrf`);
   const { csrfToken } = (await csrf.json()) as { csrfToken: string };
   const cookie = csrf.headers
     .getSetCookie()
     .map((value) => value.split(";")[0])
     .join("; ");
-  const response = await fetch(`${origin}/api/auth/signin/email`, {
+  const response = await fetch(`${address}/api/auth/signin/${provider}`, {
     method: "POST",
     redirect: "manual",
     headers: { cookie },
-    body: new URLSearchParams({ email, csrfToken, callbackUrl: origin }),
+    body: new URLSearchParams({ ...fields, csrfToken, callbackUrl: address }),
   });
-  return response.headers.get("location");
+  return response.headers.get("location") ?? "";
 }
 
-test("a stranger gets the usual answer but no token, and production never logs a link", async () => {
-  expect(await askForLink("stranger@example.com")).toBe(`${origin}/api/auth/verify-request?provider=email&type=email`);
+test("with GitHub only, email sign-in is off everywhere, not just hidden", async () => {
+  const page = await (await fetch(`${origin}/sign-in`)).text();
+  expect(page).toContain("Continue with GitHub");
+  expect(page).not.toContain('type="email"');
+  expect(Object.keys(await (await fetch(`${origin}/api/auth/providers`)).json())).toEqual(["github"]);
+
+  const github = new URL(await startSignIn(origin, "github"));
+  expect(github.origin + github.pathname).toBe("https://github.com/login/oauth/authorize");
+  expect(github.searchParams.get("redirect_uri")).toBe(`${origin}/api/auth/callback/github`);
+
+  // An invited person cannot get a link by calling the endpoint directly either.
+  expect(await startSignIn(origin, "email", { email: "invited@example.com" })).not.toContain("verify-request");
   expect(await db.select().from(verificationTokens)).toHaveLength(0);
-  // Without Resend, an invited person gets an error rather than a link in the log.
-  await askForLink("invited@example.com");
-  expect(log).toContain("RESEND_API_KEY is not set");
   expect(log).not.toMatch(/sign-in\/confirm|token=/);
+});
+
+test("with email on, a stranger gets the usual answer but no token", async () => {
+  const page = await (await fetch(`${emailOrigin}/sign-in`)).text();
+  expect(page).toContain('type="email"');
+  expect(page).not.toContain("Continue with GitHub");
+  expect(await startSignIn(emailOrigin, "email", { email: "stranger@example.com" })).toBe(
+    `${emailOrigin}/api/auth/verify-request?provider=email&type=email`,
+  );
+  expect(await db.select().from(verificationTokens)).toHaveLength(0);
 });
 
 test("the webhook checks signatures over HTTP", async () => {
