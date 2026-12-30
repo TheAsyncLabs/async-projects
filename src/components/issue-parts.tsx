@@ -1,6 +1,7 @@
 "use client";
 
-import { FileText, Paperclip, Pencil, Trash2 } from "lucide-react";
+import { FileText, Paperclip, Pencil, Plus, Trash2, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
 import {
@@ -9,6 +10,7 @@ import {
   deleteCommentAction,
   deleteIssueAction,
   editCommentAction,
+  setParentAction,
   updateIssueAction,
 } from "@/app/actions";
 import { fileSize } from "@/lib/format";
@@ -127,12 +129,89 @@ export function IssueSettings({
   );
 }
 
-export function DeleteIssue({ issueId, issueRef }: { issueId: string; issueRef: string }) {
+/** Shows which issue this one belongs to, and lets you set or clear it. */
+export function ParentIssue({
+  issueId,
+  projectKey,
+  parent,
+  readOnly,
+}: {
+  issueId: string;
+  projectKey: string;
+  parent: { ref: string; title: string } | null;
+  readOnly: boolean;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const { run, pending, error, setError } = useAction();
+  if (!parent && readOnly) return null;
+  const close = () => {
+    setDraft(null);
+    setError(null);
+  };
+  return (
+    <section className="space-y-1.5">
+      <h2 className="text-xs font-medium text-muted">Parent issue</h2>
+      {parent ? (
+        <div className="flex items-center gap-1 rounded-lg border bg-raised pl-3 text-sm">
+          <Link href={`/issues/${parent.ref}`} className="flex min-w-0 flex-1 items-baseline gap-2 py-2 hover:underline">
+            <span className="shrink-0 font-mono text-xs text-muted">{parent.ref}</span>
+            <span className="truncate">{parent.title}</span>
+          </Link>
+          {!readOnly && (
+            <button
+              type="button"
+              className="btn btn-ghost px-2"
+              disabled={pending}
+              aria-label={`Remove from ${parent.ref}`}
+              title="Remove from parent"
+              onClick={() => run(() => setParentAction(issueId, null))}
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
+        </div>
+      ) : draft === null ? (
+        <button type="button" className="btn btn-ghost -ml-2 px-2" onClick={() => setDraft("")}>
+          <Plus className="size-4" /> Set parent
+        </button>
+      ) : (
+        <form
+          className="flex gap-1.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            run(() => setParentAction(issueId, draft), close);
+          }}
+        >
+          <input
+            autoFocus
+            required
+            className="field font-mono uppercase placeholder:normal-case"
+            aria-label="Parent issue"
+            placeholder={`${projectKey}-12`}
+            maxLength={20}
+            autoComplete="off"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") close();
+            }}
+          />
+          <button className="btn btn-quiet" disabled={pending || !draft.trim()}>
+            Set
+          </button>
+        </form>
+      )}
+      <ErrorText>{error}</ErrorText>
+    </section>
+  );
+}
+
+export function DeleteIssue({ issueId, issueRef, subIssues }: { issueId: string; issueRef: string; subIssues: number }) {
   return (
     <ConfirmButton
       label="Delete issue"
       confirmLabel="Delete issue"
-      question={`Delete ${issueRef}, its comments and its files? This cannot be undone.`}
+      question={`Delete ${issueRef}, its comments and its files? This cannot be undone.${subIssues ? " Its sub-issues stay, without a parent." : ""}`}
       action={() => deleteIssueAction(issueId)}
     />
   );

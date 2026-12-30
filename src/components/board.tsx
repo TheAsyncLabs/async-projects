@@ -22,7 +22,7 @@ import { useId, useOptimistic, useState, useTransition } from "react";
 import { moveIssueAction } from "@/app/actions";
 import { STATUSES, STATUS_LABEL, type Status } from "@/lib/constants";
 import type { IssueSummary } from "@/server/services/issues";
-import { Avatar, LabelChip, PriorityIcon, StatusDot, TypeIcon } from "./bits";
+import { Avatar, LabelChip, PriorityIcon, StatusDot, SubIssueCount, TypeIcon } from "./bits";
 import { ErrorText, OFFLINE } from "./ui";
 
 type Target = { status: Status; beforeId: string | null };
@@ -255,9 +255,11 @@ function Card({ issue, lifted }: { issue: IssueSummary; lifted?: boolean }) {
           <Avatar person={issue.assignee} size={20} />
         </span>
       </span>
+      {issue.parentRef && <span className="mt-1.5 block font-mono text-xs text-muted">in {issue.parentRef}</span>}
       <span className="mt-1.5 line-clamp-3 block text-sm leading-snug font-medium wrap-anywhere">{issue.title}</span>
-      {issue.labels.length > 0 && (
+      {(issue.labels.length > 0 || issue.subIssues > 0) && (
         <span className="mt-2 flex flex-wrap gap-1">
+          <SubIssueCount done={issue.subIssuesDone} total={issue.subIssues} />
           {issue.labels.map((label) => (
             <LabelChip key={label.id} label={label} />
           ))}

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   doublePrecision,
@@ -143,6 +144,8 @@ export const issues = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     number: integer("number").notNull(),
+    /** Always in the same project, and never in a loop. Deleting a parent leaves its sub-issues in place. */
+    parentId: text("parent_id").references((): AnyPgColumn => issues.id, { onDelete: "set null" }),
     type: typeEnum("type").notNull().default("task"),
     status: statusEnum("status").notNull().default("todo"),
     priority: priorityEnum("priority").notNull().default("none"),
@@ -159,6 +162,7 @@ export const issues = pgTable(
     uniqueIndex("issues_project_number").on(t.projectId, t.number),
     index("issues_board").on(t.projectId, t.status, t.position),
     index("issues_assignee").on(t.assigneeId),
+    index("issues_parent").on(t.parentId),
   ],
 );
 

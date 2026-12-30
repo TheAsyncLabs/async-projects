@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { timeAgo } from "@/lib/format";
 import type { IssueSummary } from "@/server/services/issues";
-import { Avatar, LabelChip, PriorityIcon, StatusBadge, TypeIcon } from "./bits";
+import { Avatar, LabelChip, PriorityIcon, StatusBadge, SubIssueCount, TypeIcon } from "./bits";
 
-export function IssueRows({ issues }: { issues: IssueSummary[] }) {
+/** `nested` rows sit under their parent already, so they do not repeat it. */
+export function IssueRows({ issues, nested }: { issues: IssueSummary[]; nested?: boolean }) {
   return (
     <ul className="divide-y overflow-hidden rounded-xl border bg-raised">
       {issues.map((issue) => (
@@ -15,7 +16,9 @@ export function IssueRows({ issues }: { issues: IssueSummary[] }) {
             </span>
             <span className="order-last w-full min-w-0 text-sm font-medium wrap-anywhere sm:order-none sm:w-auto sm:flex-1 sm:truncate">
               {issue.title}
+              {issue.parentRef && !nested && <span className="ml-2 font-mono text-xs font-normal text-muted">in {issue.parentRef}</span>}
             </span>
+            <SubIssueCount done={issue.subIssuesDone} total={issue.subIssues} />
             <span className="hidden gap-1 lg:flex">
               {issue.labels.slice(0, 3).map((label) => (
                 <LabelChip key={label.id} label={label} />

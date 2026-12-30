@@ -42,6 +42,7 @@ const doors: Record<string, (actor: Actor) => Promise<unknown>> = {
   "issues.getIssue": (a) => issues.getIssue(a, "QT-1"),
   "issues.createIssue": (a) => issues.createIssue(a, project.id, { title: "New" }),
   "issues.updateIssue": (a) => issues.updateIssue(a, issue.id, { priority: "high" }),
+  "issues.setParent": (a) => issues.setParent(a, issue.id, null),
   "issues.moveIssue": (a) => issues.moveIssue(a, issue.id, { status: "todo", beforeId: null }),
   "issues.deleteIssue": async (a) => issues.deleteIssue(a, a.id === outsider.id ? issue.id : (await issues.createIssue(a, project.id, { title: "x" })).id),
   "comments.addComment": (a) => comments.addComment(a, issue.id, "Hello"),

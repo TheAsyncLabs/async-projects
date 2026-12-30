@@ -57,6 +57,24 @@ export function StatusDot({ status }: { status: Status }) {
   );
 }
 
+/** "1/3" with a ring, for an issue that has sub-issues. */
+export function SubIssueCount({ done, total }: { done: number; total: number }) {
+  if (!total) return null;
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 text-xs text-muted"
+      role="img"
+      aria-label={`${done} of ${total} sub-issues done`}
+    >
+      <svg viewBox="0 0 16 16" className={clsx("size-3 -rotate-90", done === total ? "text-good" : "text-accent")} aria-hidden>
+        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2.5" opacity="0.25" />
+        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2.5" pathLength={1} strokeDasharray={`${done / total} 1`} />
+      </svg>
+      {done}/{total}
+    </span>
+  );
+}
+
 export function StatusBadge({ status }: { status: Status }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap">

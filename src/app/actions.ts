@@ -62,6 +62,10 @@ export async function updateIssueAction(issueId: string, input: issues.UpdateIss
   return act(async (actor) => void (await issues.updateIssue(actor, issueId, input)));
 }
 
+export async function setParentAction(issueId: string, parentRef: string | null) {
+  return act((actor) => issues.setParent(actor, issueId, parentRef));
+}
+
 export async function moveIssueAction(issueId: string, input: { status: Status; beforeId: string | null }) {
   return act(async (actor) => void (await issues.moveIssue(actor, issueId, input)));
 }
